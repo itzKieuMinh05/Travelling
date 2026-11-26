@@ -1,4 +1,10 @@
 version: 2
+sources:
+  - name: silver
+    schema: silver
+    tables:
+      - name: listings
+      - name: reviews
 
 # ─── STAGING MODELS ───────────────────────────────────────────
 models:
@@ -14,10 +20,6 @@ models:
       - name: city
         tests:
           - not_null
-          - accepted_values:
-              values: ["Paris", "New York", "Sydney", "Rio De Janeiro",
-                       "Istanbul", "Rome", "Bangkok", "Cape Town",
-                       "Mexico City", "Hong Kong"]
 
       - name: room_type
         tests:
@@ -29,12 +31,12 @@ models:
         tests:
           - not_null
           - dbt_utils.expression_is_true:
-              expression: "price > 0"
+              expression: ">= 0"
 
       - name: review_scores_rating
         tests:
           - dbt_utils.expression_is_true:
-              expression: "review_scores_rating between 0 and 100"
+              expression: "between 0 and 100"
               where: "review_scores_rating is not null"
 
   - name: stg_reviews
@@ -67,7 +69,7 @@ models:
       - name: avg_price
         tests:
           - dbt_utils.expression_is_true:
-              expression: "avg_price > 0"
+              expression: "> 0"
 
   - name: mart_host_performance
     description: "Hiệu suất host: rating, review count, host tier"

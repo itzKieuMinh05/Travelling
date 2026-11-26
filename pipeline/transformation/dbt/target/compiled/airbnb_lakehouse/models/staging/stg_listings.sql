@@ -19,22 +19,22 @@ SELECT
     longitude,
     property_type,
     room_type,
-    accommodates,
-    bedrooms,
+    TRY_CAST(accommodates AS DOUBLE) AS accommodates,
+    TRY_CAST(bedrooms AS DOUBLE) AS bedrooms,
     amenities,
-    amenity_count,
+    COALESCE(CARDINALITY(TRY(CAST(JSON_PARSE(amenities) AS ARRAY(JSON)))), 0) AS amenity_count,
     price,
     minimum_nights,
     maximum_nights,
-    review_scores_rating,
-    review_scores_accuracy,
-    review_scores_cleanliness,
-    review_scores_checkin,
-    review_scores_communication,
-    review_scores_location,
-    review_scores_value,
+    TRY_CAST(review_scores_rating AS DOUBLE) AS review_scores_rating,
+    TRY_CAST(review_scores_accuracy AS DOUBLE) AS review_scores_accuracy,
+    TRY_CAST(review_scores_cleanliness AS DOUBLE) AS review_scores_cleanliness,
+    TRY_CAST(review_scores_checkin AS DOUBLE) AS review_scores_checkin,
+    TRY_CAST(review_scores_communication AS DOUBLE) AS review_scores_communication,
+    TRY_CAST(review_scores_location AS DOUBLE) AS review_scores_location,
+    TRY_CAST(review_scores_value AS DOUBLE) AS review_scores_value,
     instant_bookable,
-    ingested_at
-FROM iceberg.silver.listings
+    CURRENT_TIMESTAMP AS ingested_at
+FROM "iceberg"."silver"."listings"
 WHERE listing_id IS NOT NULL
-  AND price > 0
+  AND price >= 0

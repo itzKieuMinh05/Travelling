@@ -11,8 +11,7 @@ WITH monthly_reviews AS (
         l.room_type,
 
         COUNT(r.review_id)                          AS review_count,
-        COUNT(DISTINCT r.listing_id)                AS active_listings,
-        COUNT(DISTINCT r.reviewer_id)               AS unique_reviewers,
+        COUNT(DISTINCT r.listing_id)                AS reviewed_listings,
         ROUND(AVG(l.review_scores_rating), 2)       AS avg_rating,
         ROUND(AVG(l.review_scores_cleanliness), 2)  AS avg_cleanliness,
         ROUND(AVG(l.review_scores_value), 2)        AS avg_value,
@@ -20,7 +19,6 @@ WITH monthly_reviews AS (
 
     FROM {{ ref('stg_reviews') }} r
     JOIN {{ ref('stg_listings') }} l ON r.listing_id = l.listing_id
-    WHERE r.review_year >= 2015     -- lọc bỏ data cũ quá
     GROUP BY r.review_year, r.review_month, l.city, l.room_type
 )
 

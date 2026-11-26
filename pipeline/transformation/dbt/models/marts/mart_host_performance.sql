@@ -31,7 +31,7 @@ host_stats AS (
         ROUND(AVG(COALESCE(r.total_reviews, 0)), 1)  AS avg_reviews_per_listing,
 
         -- Tính "listing age" tính bằng ngày
-        DATE_DIFF('day', MIN(r.first_review_date), MAX(r.last_review_date)) AS active_days
+        DATE_DIFF('day', MIN(r.first_review_date), MAX(r.last_review_date)) AS observed_review_activity_span_days
 
     FROM {{ ref('stg_listings') }} l
     LEFT JOIN listing_review_counts r ON l.listing_id = r.listing_id
@@ -45,9 +45,9 @@ SELECT
     *,
     -- Phân loại host
     CASE
-        WHEN host_is_superhost AND avg_rating >= 4.8  THEN 'Elite'
+        WHEN host_is_superhost AND avg_rating >= 96   THEN 'Elite'
         WHEN host_is_superhost                        THEN 'Superhost'
-        WHEN avg_rating >= 4.5                        THEN 'Experienced'
+        WHEN avg_rating >= 90                          THEN 'Experienced'
         ELSE 'Standard'
     END AS host_tier,
     CURRENT_TIMESTAMP AS updated_at

@@ -9,4 +9,4 @@ airbnb_trino:
       port: 8080
       database: iceberg    # tên catalog trong Trino
       schema: gold
-      threads: 4
+      threads: 2

@@ -4,6 +4,6 @@ RUN apt-get update \
 	&& apt-get install -y --no-install-recommends git \
 	&& rm -rf /var/lib/apt/lists/*
 
-RUN pip install --no-cache-dir dbt-core dbt-trino
+RUN pip install --no-cache-dir dbt-core==1.8.8 dbt-trino==1.8.2
 
 WORKDIR /usr/app/dbt

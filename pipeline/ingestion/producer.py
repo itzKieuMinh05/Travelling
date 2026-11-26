@@ -1,106 +1,76 @@
-"""
-BƯỚC 1: Kafka Producer
-Đọc file CSV và publish từng record lên Kafka topic.
-Chạy: python kafka/producer.py
-"""
+"""Optional bounded Kafka replay for an existing CSV snapshot.
 
+This producer is at-least-once. A record is counted only after broker ACK.
+"""
+from __future__ import annotations
+import argparse
 import csv
+import hashlib
 import json
 import time
-import logging
+from pathlib import Path
 from kafka import KafkaProducer
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-log = logging.getLogger(__name__)
 
-KAFKA_BOOTSTRAP = "localhost:9092"
-BATCH_SIZE = 500          # Gửi 500 records/lần
-SLEEP_BETWEEN_BATCH = 0.1 # 100ms giữa các batch (giả lập streaming)
+def source_identity(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()[:20]
 
-def make_producer() -> KafkaProducer:
-    """Tạo Kafka producer với JSON serializer."""
+
+def make_producer(bootstrap: str) -> KafkaProducer:
     return KafkaProducer(
-        bootstrap_servers=KAFKA_BOOTSTRAP,
-        value_serializer=lambda v: json.dumps(v, ensure_ascii=False).encode("utf-8"),
-        key_serializer=lambda k: str(k).encode("utf-8"),
-        # Đảm bảo message không bị mất khi broker chưa confirm
-        acks="all",
-        retries=3,
+        bootstrap_servers=bootstrap, acks="all", retries=5,
+        linger_ms=20, compression_type="gzip", max_in_flight_requests_per_connection=1,
+        key_serializer=lambda value: str(value).encode("utf-8"),
+        value_serializer=lambda value: json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("utf-8"),
     )
 
 
-def publish_csv(producer: KafkaProducer, filepath: str, topic: str, key_field: str):
-    """
-    Đọc CSV và publish lên Kafka.
-    key_field: dùng làm Kafka message key (để Kafka partition đúng).
-    """
-    log.info(f"Publishing {filepath} → topic '{topic}'")
-    sent = 0
-    errors = 0
+def publish_csv(producer, path: Path, topic: str, key_field: str, batch_size: int, delay: float) -> int:
+    replay_id = source_identity(path)
+    acknowledged = 0
+    pending = []
+    with path.open(encoding="utf-8-sig", errors="replace", newline="") as handle:
+        reader = csv.DictReader(handle)
+        for source_row, row in enumerate(reader, start=1):
+            key = row.get(key_field)
+            if not key:
+                raise ValueError(f"{path.name}: missing {key_field} at logical row {source_row}")
+            payload = {"_replay_id": replay_id, "_source_row": source_row, "payload": row}
+            pending.append(producer.send(topic, key=key, value=payload))
+            if len(pending) >= batch_size:
+                for future in pending:
+                    future.get(timeout=60)
+                    acknowledged += 1
+                pending.clear()
+                if delay:
+                    time.sleep(delay)
+        for future in pending:
+            future.get(timeout=60)
+            acknowledged += 1
+    producer.flush(timeout=60)
+    return acknowledged
 
-    with open(filepath, encoding="utf-8", errors="replace") as f:
-        reader = csv.DictReader(f)
-        batch = []
 
-        for row in reader:
-            batch.append(row)
-
-            if len(batch) >= BATCH_SIZE:
-                for record in batch:
-                    try:
-                        producer.send(
-                            topic=topic,
-                            key=record.get(key_field, "unknown"),
-                            value=record,
-                        )
-                        sent += 1
-                    except Exception as e:
-                        log.warning(f"Failed to send record: {e}")
-                        errors += 1
-
-                producer.flush()
-                log.info(f"  Sent {sent:,} records to '{topic}' (errors: {errors})")
-                batch.clear()
-                time.sleep(SLEEP_BETWEEN_BATCH)
-
-        # Gửi batch cuối còn dư
-        for record in batch:
-            producer.send(
-                topic=topic,
-                key=record.get(key_field, "unknown"),
-                value=record,
-            )
-            sent += 1
-
-    producer.flush()
-    log.info(f"✅ Done! Total sent to '{topic}': {sent:,} records, errors: {errors}")
-    return sent
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--data-dir", default="data")
+    parser.add_argument("--bootstrap", default="localhost:9092")
+    parser.add_argument("--batch-size", type=int, default=500)
+    parser.add_argument("--delay-seconds", type=float, default=0)
+    args = parser.parse_args()
+    producer = make_producer(args.bootstrap)
+    try:
+        root = Path(args.data_dir)
+        for filename, topic, key in (("Listings.csv", "airbnb.listings.raw", "listing_id"), ("Reviews.csv", "airbnb.reviews.raw", "review_id")):
+            count = publish_csv(producer, root / filename, topic, key, args.batch_size, args.delay_seconds)
+            print(json.dumps({"topic": topic, "acknowledged": count}))
+    finally:
+        producer.close()
 
 
 if __name__ == "__main__":
-    import os
-
-    DATA_DIR = os.path.join(os.path.dirname(__file__), "..", "..", "data")
-
-    producer = make_producer()
-
-    try:
-        # Publish Listings
-        publish_csv(
-            producer=producer,
-            filepath=os.path.join(DATA_DIR, "Listings.csv"),
-            topic="airbnb.listings.raw",
-            key_field="listing_id",
-        )
-
-        # Publish Reviews
-        publish_csv(
-            producer=producer,
-            filepath=os.path.join(DATA_DIR, "Reviews.csv"),
-            topic="airbnb.reviews.raw",
-            key_field="review_id",
-        )
-
-    finally:
-        producer.close()
-        log.info("Producer closed.")
+    main()
